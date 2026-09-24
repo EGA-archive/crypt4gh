@@ -1,4 +1,3 @@
 docopt-ng
-cryptography
+cryptography>=47
 bcrypt
-setuptools

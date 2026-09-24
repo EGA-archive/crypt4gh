@@ -8,6 +8,15 @@ on:
       - '**' # cover everything
     tags-ignore:
       - '**'        # but never on tags
+  pull_request: # including those from forks
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # a newer push cancels the older runs
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
 
@@ -20,18 +29,12 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
         python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
-        install: ['system', 'bundled']
 
     steps:
-    - name: Checkout repository (with libsodium submodule)
-      if: matrix.install == 'bundled'
+    - name: Checkout repository
       uses: actions/checkout@v6
       with:
-        submodules: recursive
-
-    - name: Checkout repository (with system-wide libsodium)
-      if: matrix.install != 'bundled'
-      uses: actions/checkout@v6
+        persist-credentials: false
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v6
@@ -43,29 +46,14 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
 
-    - name: Install Crypt4GH with system-wide libsodium (macOS)
-      if: matrix.os == 'macos-latest' && matrix.install == 'system'
+    - name: Build the source distribution (the tests run on what users install)
       run: |
-        brew install pkg-config libsodium
-        export SODIUM_INSTALL=system
-        export CFLAGS="$(pkg-config --cflags libsodium)"
-        export LDFLAGS="$(pkg-config --libs libsodium)"
-        pip install . --no-cache-dir
+        pip install build
+        python -m build --sdist
 
-    - name: Install Crypt4GH with system-wide libsodium (Ubuntu)
-      if: matrix.os == 'ubuntu-latest' && matrix.install == 'system'
+    - name: Install package
       run: |
-        sudo apt-get update
-        sudo apt-get install -y pkg-config libsodium-dev
-        export SODIUM_INSTALL=system
-        export CFLAGS="$(pkg-config --cflags libsodium)"
-        export LDFLAGS="-Wl,--no-as-needed $(pkg-config --libs libsodium)"
-        pip install . --no-cache-dir
-
-    - name: Install package (bundled)
-      if: matrix.install != 'system'
-      run: |
-        pip install . --no-cache-dir
+        pip install dist/crypt4gh-*.tar.gz --no-cache-dir
 
     - name: Install bats (macOS)
       if: matrix.os == 'macos-latest'

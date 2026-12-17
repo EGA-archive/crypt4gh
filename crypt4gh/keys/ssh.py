@@ -5,7 +5,7 @@ import io
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import algorithms, Cipher, modes
 
-from .. import sodium
+from .. import crypto
 from .kdf import derive_key
 from ..exceptions import exit_on_invalid_passphrase
 
@@ -103,10 +103,10 @@ def _get_skpk_from_decrypted_private_blob(blob):
     pk = skpk[32:] # second half = pub key
     LOG.debug('ed25519 pk: %s', pk.hex().upper())
 
-    seckey = sodium.sign_ed25519_sk_to_curve25519(skpk)
+    seckey = crypto.sign_ed25519_sk_to_curve25519(skpk)
     LOG.debug('x25519 sk: %s', seckey.hex().upper())
 
-    pubkey = sodium.sign_ed25519_pk_to_curve25519(pk)
+    pubkey = crypto.sign_ed25519_pk_to_curve25519(pk)
     LOG.debug('x25519 pk: %s', pubkey.hex().upper())
 
     return (seckey, pubkey)
@@ -190,4 +190,4 @@ def get_public_key(line):
     assert( key_type == b'ssh-ed25519' )
     pubkey_bytes = decode_string(stream) # the rest is the ED25519 public key: it should be 32 bytes
     # Converting
-    return sodium.sign_ed25519_pk_to_curve25519(pubkey_bytes)
+    return crypto.sign_ed25519_pk_to_curve25519(pubkey_bytes)

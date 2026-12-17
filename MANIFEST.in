@@ -12,14 +12,6 @@ include requirements.txt
 
 global-exclude __pycache__
 
-graft libsodium-stable
-
-prune libsodium-stable/.git
-prune libsodium-stable/.github
-exclude libsodium-stable/.git*
-
-prune libsodium-stable/test
-
 prune tests
 
 prune docs

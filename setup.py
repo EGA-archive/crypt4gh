@@ -8,7 +8,7 @@ from setuptools import setup, find_packages
 _here = Path(__file__).parent
 
 setup(name='crypt4gh',
-      version='1.8.6',
+      version='1.9.0',
       url='https://www.github.com/EGA-archive/crypt4gh',
       license='Apache License 2.0',
       author='Frédéric Haziza',

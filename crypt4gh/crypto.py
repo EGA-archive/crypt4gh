@@ -1,8 +1,9 @@
-"""Crypto primitives for Crypt4GH, on top of the cryptography package and PyNaCl.
+"""Crypto primitives for Crypt4GH, on top of the cryptography package.
 
 This module replaces the former libsodium bindings. It keeps their function
-names and returns the same bytes as libsodium. :mod:`crypt4gh.sodium` is a
-deprecated alias for it.
+names and returns the same bytes as libsodium. The two Ed25519 conversions
+live in :mod:`crypt4gh.keys.ssh`, their only user. :mod:`crypt4gh.sodium` is
+a deprecated alias for all of them.
 """
 
 import hashlib
@@ -11,14 +12,12 @@ import os
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-from nacl import bindings as nacl
 
 from . import CIPHER_DIFF
 
 __all__ = ['NONCE_LEN', 'KEY_LEN',
            'chacha20poly1305_encrypt', 'chacha20poly1305_decrypt',
-           'derive_pk', 'kx_server', 'kx_client',
-           'sign_ed25519_pk_to_curve25519', 'sign_ed25519_sk_to_curve25519']
+           'derive_pk', 'kx_server', 'kx_client']
 
 NONCE_LEN = 12
 KEY_LEN = 32
@@ -89,33 +88,3 @@ def kx_server(server_pk, server_sk, client_pk):
 def kx_client(client_pk, client_sk, server_pk):
     '''Return the session key that the client shares with the server `server_pk`.'''
     return _session_key(client_sk, server_pk, client_pk, server_pk)
-
-##############################################################
-##
-##    Ed25519 keys (from OpenSSH) to X25519 keys, with libsodium
-##
-##############################################################
-
-# cryptography has no API for this conversion and will not add one
-# (https://github.com/pyca/cryptography/issues/5557), so PyNaCl calls libsodium.
-
-def sign_ed25519_pk_to_curve25519(ed25519_pk):
-    '''Convert an Ed25519 public key to an X25519 public key.
-
-    Like libsodium, it rejects points that are not on the curve,
-    that have a small order, or that lie outside the prime-order subgroup.'''
-    if len(ed25519_pk) != 32:
-        raise ValueError('Invalid ed25519 public key size')
-    try:
-        return nacl.crypto_sign_ed25519_pk_to_curve25519(bytes(ed25519_pk))
-    except RuntimeError:
-        raise RuntimeError("Can't convert ed25519 public key to curve25519.") from None
-
-def sign_ed25519_sk_to_curve25519(ed25519_skpk):
-    '''Convert an Ed25519 secret key (seed || public key) to an X25519 secret key.'''
-    if len(ed25519_skpk) != 64:
-        raise ValueError('Invalid ed25519 secret key size')
-    try:
-        return nacl.crypto_sign_ed25519_sk_to_curve25519(bytes(ed25519_skpk))
-    except RuntimeError:
-        raise RuntimeError("Can't convert ed25519 secret key to curve25519.") from None

@@ -4,8 +4,8 @@ import io
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import algorithms, Cipher, modes
+from nacl import bindings as nacl
 
-from .. import sodium
 from .kdf import derive_key
 from ..exceptions import exit_on_invalid_passphrase
 
@@ -82,6 +82,31 @@ def decode_string(stream):
     return data
 
 
+# cryptography cannot convert ed25519 keys to x25519 and will not add that
+# (https://github.com/pyca/cryptography/issues/5557), so PyNaCl calls libsodium.
+
+def sign_ed25519_pk_to_curve25519(ed25519_pk):
+    '''Convert an Ed25519 public key to an X25519 public key.
+
+    Like libsodium, it rejects points that are not on the curve,
+    that have a small order, or that lie outside the prime-order subgroup.'''
+    if len(ed25519_pk) != 32:
+        raise ValueError('Invalid ed25519 public key size')
+    try:
+        return nacl.crypto_sign_ed25519_pk_to_curve25519(bytes(ed25519_pk))
+    except RuntimeError:
+        raise RuntimeError("Can't convert ed25519 public key to curve25519.") from None
+
+def sign_ed25519_sk_to_curve25519(ed25519_skpk):
+    '''Convert an Ed25519 secret key (seed || public key) to an X25519 secret key.'''
+    if len(ed25519_skpk) != 64:
+        raise ValueError('Invalid ed25519 secret key size')
+    try:
+        return nacl.crypto_sign_ed25519_sk_to_curve25519(bytes(ed25519_skpk))
+    except RuntimeError:
+        raise RuntimeError("Can't convert ed25519 secret key to curve25519.") from None
+
+
 def _get_skpk_from_decrypted_private_blob(blob):
 
     checkint1 = blob.read(4)
@@ -103,10 +128,10 @@ def _get_skpk_from_decrypted_private_blob(blob):
     pk = skpk[32:] # second half = pub key
     LOG.debug('ed25519 pk: %s', pk.hex().upper())
 
-    seckey = sodium.sign_ed25519_sk_to_curve25519(skpk)
+    seckey = sign_ed25519_sk_to_curve25519(skpk)
     LOG.debug('x25519 sk: %s', seckey.hex().upper())
 
-    pubkey = sodium.sign_ed25519_pk_to_curve25519(pk)
+    pubkey = sign_ed25519_pk_to_curve25519(pk)
     LOG.debug('x25519 pk: %s', pubkey.hex().upper())
 
     return (seckey, pubkey)
@@ -190,4 +215,4 @@ def get_public_key(line):
     assert( key_type == b'ssh-ed25519' )
     pubkey_bytes = decode_string(stream) # the rest is the ED25519 public key: it should be 32 bytes
     # Converting
-    return sodium.sign_ed25519_pk_to_curve25519(pubkey_bytes)
+    return sign_ed25519_pk_to_curve25519(pubkey_bytes)

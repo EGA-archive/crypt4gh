@@ -10,7 +10,7 @@ from . import SEGMENT_SIZE, CIPHER_DIFF, CIPHER_SEGMENT_SIZE
 from .exceptions import close_on_broken_pipe
 from . import header
 
-from . import sodium
+from . import crypto
 
 LOG = logging.getLogger(__name__)
 
@@ -83,7 +83,9 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     # ...and cue music
     LOG.debug("Streaming content")
 
-    segment = bytearray(SEGMENT_SIZE)
+    # Slicing the memoryview does not copy.
+    # The ciphersegment slices must be copies, because outfile might keep them.
+    segment = memoryview(bytearray(SEGMENT_SIZE))
     ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
 
     while span is None or span > 0:
@@ -93,7 +95,7 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
             break
 
         dlen = min(span, segment_len) if span else segment_len
-        clen = sodium.chacha20poly1305_encrypt(ciphersegment, segment[:dlen], session_key)
+        clen = crypto.chacha20poly1305_encrypt(ciphersegment, segment[:dlen], session_key)
         outfile.write(ciphersegment[:clen])
 
         if span is not None:
@@ -119,7 +121,7 @@ def decrypt_block(segment, ciphersegment, session_keys):
     # So... LRU solution. For now, try them as they come.
     for key in session_keys:
         try:
-            return sodium.chacha20poly1305_decrypt(segment, ciphersegment, key)
+            return crypto.chacha20poly1305_decrypt(segment, ciphersegment, key)
         except Exception as e:
             LOG.error('Decryption failed: %s', e)
     else: # no cipher worked: Bark!
@@ -184,8 +186,10 @@ def body_decrypt(infile, session_keys, output, offset):
         infile.seek(start_ciphersegment, io.SEEK_CUR)  # move forward
 
     try:
+        # Slicing the memoryview does not copy.
+        # The segment slices must be copies, because output might keep them.
         segment = bytearray(SEGMENT_SIZE)
-        ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
+        ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
 
         while True:
             ciphersegment_len = infile.readinto(ciphersegment)
@@ -207,7 +211,7 @@ class DecryptedBuffer():
         self.buf = io.BytesIO()
         self.block = 0  # just used for printing, if that block is entirely skipped
         self.output = output
-        self.segment = bytearray(SEGMENT_SIZE)
+        self.segment = memoryview(bytearray(SEGMENT_SIZE))
 
     def _append_to_buf(self, data):
         assert( data ), "Why are you adding 'nothing'?"

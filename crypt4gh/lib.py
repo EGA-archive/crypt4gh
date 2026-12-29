@@ -83,9 +83,10 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     # ...and cue music
     LOG.debug("Streaming content")
 
-    # Slicing a memoryview does not copy, slicing a bytearray does
+    # Slicing the memoryview does not copy.
+    # The ciphersegment slices must be copies, because outfile might keep them.
     segment = memoryview(bytearray(SEGMENT_SIZE))
-    ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
+    ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
 
     while span is None or span > 0:
 
@@ -185,8 +186,9 @@ def body_decrypt(infile, session_keys, output, offset):
         infile.seek(start_ciphersegment, io.SEEK_CUR)  # move forward
 
     try:
-        # Slicing a memoryview does not copy, slicing a bytearray does
-        segment = memoryview(bytearray(SEGMENT_SIZE))
+        # Slicing the memoryview does not copy.
+        # The segment slices must be copies, because output might keep them.
+        segment = bytearray(SEGMENT_SIZE)
         ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
 
         while True:

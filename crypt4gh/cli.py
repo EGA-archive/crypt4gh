@@ -78,21 +78,23 @@ def parse_args(argv=sys.argv[1:]):
     return args
 
 
-range_re = re.compile(r'([\d]+)-([\d]+)?')
+range_re = re.compile(r'([\d]+)(?:-([\d]+)?)?')
 
 def parse_range(args):
     r = args['--range']
     if not r:
         return (0, None)
 
-    m = range_re.match(r)
+    m = range_re.fullmatch(r)
     if m is None:
         raise ValueError(f"Invalid range: {args['--range']}")
     
     start, end = m.groups()  # end might be None
     start, end = int(start), (int(end) if end else None)
-    span = end - start - 1 if end else None
-    if not span:
+    if end is None:  # just <start>: from start to EOF
+        return (start, None)
+    span = end - start  # start included, end excluded
+    if span <= 0:
         raise ValueError(f"Invalid range: {args['--range']}")
     return (start, span)
 

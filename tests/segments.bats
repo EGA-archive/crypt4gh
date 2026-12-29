@@ -21,7 +21,7 @@ function teardown() {
 
     # Bob encrypts the testfile for Alice
     export C4GH_PASSPHRASE=${BOB_PASSPHRASE}
-    crypt4gh encrypt --sk ${BOB_SECKEY} --recipient_pk ${ALICE_PUBKEY} --range 65536-131073 < $TESTFILE > $TESTFILES/message.b.c4gh
+    crypt4gh encrypt --sk ${BOB_SECKEY} --recipient_pk ${ALICE_PUBKEY} --range 65536-131072 < $TESTFILE > $TESTFILES/message.b.c4gh
 
     # Alice decrypts it
     export C4GH_PASSPHRASE=${ALICE_PASSPHRASE}
@@ -46,7 +46,7 @@ function teardown() {
     
     # Bob encrypts the testfile for Alice
     export C4GH_PASSPHRASE=${BOB_PASSPHRASE}
-    crypt4gh encrypt --sk ${BOB_SECKEY} --recipient_pk ${ALICE_PUBKEY} --range 65535-131074 < $TESTFILE > $TESTFILES/message.abbbc.c4gh
+    crypt4gh encrypt --sk ${BOB_SECKEY} --recipient_pk ${ALICE_PUBKEY} --range 65535-131073 < $TESTFILE > $TESTFILES/message.abbbc.c4gh
 
     # Alice decrypts it
     export C4GH_PASSPHRASE=${ALICE_PASSPHRASE}
@@ -69,7 +69,7 @@ function teardown() {
 
     # Bob rearranges it
     export C4GH_PASSPHRASE=${BOB_PASSPHRASE}
-    crypt4gh rearrange --sk ${BOB_SECKEY} --range 65535-131074 < $TESTFILES/message.bob.c4gh > $TESTFILES/message.bob.abbbc.c4gh
+    crypt4gh rearrange --sk ${BOB_SECKEY} --range 65535-131073 < $TESTFILES/message.bob.c4gh > $TESTFILES/message.bob.abbbc.c4gh
 
     # Bob reencrypts it for Alice
     export C4GH_PASSPHRASE=${BOB_PASSPHRASE}

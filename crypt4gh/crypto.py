@@ -52,8 +52,8 @@ def chacha20poly1305_decrypt(segment, ciphersegment, key):
     try:
         ChaCha20Poly1305(key).decrypt_into(data[:NONCE_LEN], data[NONCE_LEN:], None,
                                            memoryview(segment)[:clen - CIPHER_DIFF])
-    except InvalidTag:
-        raise ValueError('Ciphersegment decryption failed') from None
+    except InvalidTag as e:
+        raise ValueError('Ciphersegment decryption failed') from e
     return clen - CIPHER_DIFF
 
 ##############################################################

@@ -83,8 +83,9 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     # ...and cue music
     LOG.debug("Streaming content")
 
-    segment = bytearray(SEGMENT_SIZE)
-    ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
+    # Slicing a memoryview does not copy, slicing a bytearray does
+    segment = memoryview(bytearray(SEGMENT_SIZE))
+    ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
 
     while span is None or span > 0:
 
@@ -184,8 +185,9 @@ def body_decrypt(infile, session_keys, output, offset):
         infile.seek(start_ciphersegment, io.SEEK_CUR)  # move forward
 
     try:
-        segment = bytearray(SEGMENT_SIZE)
-        ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
+        # Slicing a memoryview does not copy, slicing a bytearray does
+        segment = memoryview(bytearray(SEGMENT_SIZE))
+        ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
 
         while True:
             ciphersegment_len = infile.readinto(ciphersegment)
@@ -207,7 +209,7 @@ class DecryptedBuffer():
         self.buf = io.BytesIO()
         self.block = 0  # just used for printing, if that block is entirely skipped
         self.output = output
-        self.segment = bytearray(SEGMENT_SIZE)
+        self.segment = memoryview(bytearray(SEGMENT_SIZE))
 
     def _append_to_buf(self, data):
         assert( data ), "Why are you adding 'nothing'?"

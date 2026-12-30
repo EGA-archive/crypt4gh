@@ -88,8 +88,11 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     segment = memoryview(bytearray(SEGMENT_SIZE))
     ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
     # https://docs.python.org/3/library/io.html#io.RawIOBase.write
-    # segment_count = 0
-    
+    # When calling write(b), the caller may release or mutate b after
+    # 'write' returns, so the implementation should only access b
+    # during the method call.
+
+    # segment_count = 0    
     while span is None or span > 0:
 
         segment_len = infile.readinto(segment)

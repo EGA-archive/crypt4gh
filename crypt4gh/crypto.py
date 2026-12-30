@@ -28,30 +28,39 @@ KEY_LEN = 32
 ##
 ##############################################################
 
-def chacha20poly1305_encrypt(ciphersegment, segment, key):
+def chacha20poly1305_encrypt(ciphersegment: memoryview, segment: memoryview, key) -> int:
     '''Encrypt `segment` into `ciphersegment`, with a random nonce.
 
     Returns the number of bytes written to `ciphersegment`.'''
+    # assert isinstance(ciphersegment, memoryview), "ciphersegment not a memoryview"
+    # assert isinstance(segment, memoryview), "segment not a memoryview"
     clen = len(segment) + CIPHER_DIFF
     if len(ciphersegment) < clen:
-        raise AssertionError('Invalid buffer sizes')
+        raise AssertionError('ciphersegment too small')
+
     nonce = os.urandom(NONCE_LEN)
-    out = memoryview(ciphersegment)
-    out[:NONCE_LEN] = nonce
-    ChaCha20Poly1305(key).encrypt_into(nonce, segment, None, out[NONCE_LEN:clen])
+    ciphersegment[:NONCE_LEN] = nonce
+
+    ChaCha20Poly1305(key).encrypt_into(nonce,
+                                       segment,
+                                       None,
+                                       ciphersegment[NONCE_LEN:clen])
     return clen
 
-def chacha20poly1305_decrypt(segment, ciphersegment, key):
+def chacha20poly1305_decrypt(segment: memoryview, ciphersegment: memoryview, key) -> int:
     '''Decrypt `ciphersegment` into `segment`.
 
     Returns the number of bytes written to `segment`.'''
+    # assert isinstance(ciphersegment, memoryview), "ciphersegment not a memoryview"
+    # assert isinstance(segment, memoryview), "segment not a memoryview"
     clen = len(ciphersegment)
     if clen <= CIPHER_DIFF or len(segment) < clen - CIPHER_DIFF:
         raise AssertionError('Invalid buffer sizes')
-    data = memoryview(ciphersegment)
     try:
-        ChaCha20Poly1305(key).decrypt_into(data[:NONCE_LEN], data[NONCE_LEN:], None,
-                                           memoryview(segment)[:clen - CIPHER_DIFF])
+        ChaCha20Poly1305(key).decrypt_into(ciphersegment[:NONCE_LEN],
+                                           ciphersegment[NONCE_LEN:],
+                                           None,
+                                           segment[:clen - CIPHER_DIFF])
     except InvalidTag as e:
         raise ValueError('Ciphersegment decryption failed') from e
     return clen - CIPHER_DIFF

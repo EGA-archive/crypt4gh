@@ -161,7 +161,7 @@ def parse_edit_list_packet(packet):
 # 1: AES-256-GCM ?
 # else: NotImplemented / NotSupported
 
-def encrypt_X25519_Chacha20_Poly1305(data, seckey, recipient_pubkey):
+def encrypt_X25519_Chacha20_Poly1305(data: bytes, seckey, recipient_pubkey) -> bytes:
     '''Computes the encrypted part'''
 
     pubkey = crypto.derive_pk(seckey)
@@ -176,18 +176,20 @@ def encrypt_X25519_Chacha20_Poly1305(data, seckey, recipient_pubkey):
     shared_key = crypto.kx_server(pubkey, seckey, recipient_pubkey)
     LOG.debug('shared key: %s', shared_key.hex())
 
-    encrypted_data = bytearray(len(data) + CIPHER_DIFF)
+    encrypted_data = memoryview(bytearray(len(data) + CIPHER_DIFF))
 
     # Chacha20_Poly1305 (including nonce)
-    clen = crypto.chacha20poly1305_encrypt(encrypted_data, data, shared_key)
+    clen = crypto.chacha20poly1305_encrypt(encrypted_data,
+                                           memoryview(data), 
+                                           shared_key)
     return pubkey + encrypted_data[:clen]
 
-def decrypt_X25519_Chacha20_Poly1305(encrypted_part, privkey, sender_pubkey=None):
+def decrypt_X25519_Chacha20_Poly1305(encrypted_part: memoryview, privkey, sender_pubkey=None) -> bytes:
     #LOG.debug('-----------  Encrypted data: %s', encrypted_part.hex())
     LOG.debug('    my secret key: %s', privkey.hex())
     LOG.debug('Sender public key: %s', sender_pubkey.hex() if sender_pubkey else None)
 
-    peer_pubkey = encrypted_part[:32]
+    peer_pubkey = bytes(encrypted_part[:32])
     if sender_pubkey and sender_pubkey != peer_pubkey:
         raise ValueError("Invalid Peer's Public Key")
 
@@ -201,11 +203,13 @@ def decrypt_X25519_Chacha20_Poly1305(encrypted_part, privkey, sender_pubkey=None
     # X25519 shared key
     pubkey = crypto.derive_pk(privkey)
     shared_key = crypto.kx_client(pubkey, privkey, peer_pubkey)
-    LOG.debug('shared key: %s', shared_key.hex())
+    LOG.debug('    shared key: %s', shared_key.hex())
 
-    decrypted_data = bytearray(len(packet_data)) # larger then needed
-    plen = crypto.chacha20poly1305_decrypt(decrypted_data, encrypted_part[32:], shared_key)
-    return decrypted_data[:plen]
+    decrypted_data = memoryview(bytearray(len(packet_data))) # larger than needed
+    plen = crypto.chacha20poly1305_decrypt(decrypted_data,
+                                           memoryview(encrypted_part[32:]),
+                                           shared_key)
+    return bytes(decrypted_data[:plen])
 
 
 def decrypt_packet(packet, keys, sender_pubkey=None):
@@ -217,6 +221,8 @@ def decrypt_packet(packet, keys, sender_pubkey=None):
     '''
     packet_encryption_method = int.from_bytes(packet[:4], byteorder='little')
     LOG.debug('Header Packet Encryption Method: %d', packet_encryption_method)
+
+    packet = packet[4:]
     
     for method, *key in keys:
         
@@ -226,16 +232,18 @@ def decrypt_packet(packet, keys, sender_pubkey=None):
         if packet_encryption_method == 0: # We try a chacha20 key
             try:
                 privkey, _ = key # must fit
-                return decrypt_X25519_Chacha20_Poly1305(packet[4:], privkey, sender_pubkey=sender_pubkey)
+                return decrypt_X25519_Chacha20_Poly1305(packet, privkey, sender_pubkey=sender_pubkey)
             except Exception as e:
                 LOG.error('X25519 Packet Decryption failed: %s', e)
                 # try the next one
 
         elif packet_encryption_method == 1:
             LOG.warning('AES-256-GCM support is not implemented')
+            # don't raise NotImplementedError, just warn
 
         else:
             LOG.error('Unsupported Header Encryption Method: %s', packet_encryption_method)
+            # don't raise ValueError, just warn
 
     return None # They all failed
 
@@ -255,7 +263,6 @@ def encrypt(packet, keys):
     :returns: None if no key worked, the decrypted packet otherwise
     '''
     ''''''
-
     for method, *key in keys:
 
         if method != 0:
@@ -270,7 +277,7 @@ def encrypt(packet, keys):
 
         # Otherwise, we encrypt with chacha20
         yield (method.to_bytes(4,'little') +
-               encrypt_X25519_Chacha20_Poly1305(packet, seckey, recipient_pubkey))
+               encrypt_X25519_Chacha20_Poly1305(memoryview(packet), seckey, recipient_pubkey))
         
 
 def decrypt(encrypted_packets, keys, sender_pubkey=None):
@@ -283,7 +290,7 @@ def decrypt(encrypted_packets, keys, sender_pubkey=None):
 
     for packet in encrypted_packets:
 
-        decrypted_packet = decrypt_packet(packet, keys, sender_pubkey=sender_pubkey)
+        decrypted_packet = decrypt_packet(memoryview(packet), keys, sender_pubkey=sender_pubkey)
         if decrypted_packet is None: # They all failed
             ignored_packets.append(packet)
         else:

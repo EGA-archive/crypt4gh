@@ -88,8 +88,8 @@ if __name__ == '__main__':
     infile = io.BytesIO(message)
     outfile = sys.stdout.buffer
     
-    segment = bytearray(SEGMENT_SIZE)
-    ciphersegment = bytearray(lib.CIPHER_SEGMENT_SIZE)
+    segment = memoryview(bytearray(SEGMENT_SIZE))
+    ciphersegment = memoryview(bytearray(lib.CIPHER_SEGMENT_SIZE))
     while True:
         segment_len = infile.readinto(segment)
 
@@ -98,7 +98,7 @@ if __name__ == '__main__':
 
         clen = crypto.chacha20poly1305_encrypt(ciphersegment,
                                                segment[:segment_len],
-                                               memoryview(session_key))
+                                               session_key)
         outfile.write(ciphersegment[:clen])
 
 

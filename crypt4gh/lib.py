@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Handle the encryption of the application data."""
 
+import sys
 import os
 import logging
 import io
@@ -45,7 +46,7 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     headerfile = headerfile or outfile
 
     # Forward to start position
-    LOG.debug("  Start Coordinate: %s", offset)
+    LOG.debug("Start Coordinate: %s", offset)
     try:
         offset = int(offset)
         if offset < 0:
@@ -64,12 +65,12 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
         LOG.error("    Span: %s | Converting to None", span)
         span = None
 
-    LOG.debug("    Span: %s", span)
+    LOG.debug("            Span: %s", span)
 
     # Preparing the encryption engine
     encryption_method = 0 # only choice for this version
     session_key = os.urandom(32) # we use one session key for all blocks
-    LOG.debug("Session key: %s", session_key.hex())
+    LOG.debug("     Session key: %s", session_key.hex())
 
     # Output the header
     LOG.debug('Creating Crypt4GH header')
@@ -84,10 +85,11 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     LOG.debug("Streaming content")
 
     # Slicing the memoryview does not copy.
-    # The ciphersegment slices must be copies, because outfile might keep them.
     segment = memoryview(bytearray(SEGMENT_SIZE))
-    ciphersegment = bytearray(CIPHER_SEGMENT_SIZE)
-
+    ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
+    # https://docs.python.org/3/library/io.html#io.RawIOBase.write
+    # segment_count = 0
+    
     while span is None or span > 0:
 
         segment_len = infile.readinto(segment)
@@ -97,6 +99,8 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
         dlen = min(span, segment_len) if span else segment_len
         clen = crypto.chacha20poly1305_encrypt(ciphersegment, segment[:dlen], session_key)
         outfile.write(ciphersegment[:clen])
+        # segment_count += 1
+        # LOG.debug('\033[F\033[2KSegment: %d', segment_count)
 
         if span is not None:
             if span < segment_len: # stop early
@@ -115,7 +119,7 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
 #
 ##############################################################
 
-def decrypt_block(segment, ciphersegment, session_keys):
+def decrypt_block(segment: memoryview, ciphersegment: memoryview, session_keys):
     # Trying the different session keys
     # Note: we could order them and if one fails, we move it at the end of the list
     # So... LRU solution. For now, try them as they come.
@@ -150,21 +154,25 @@ def limited_output(offset=0, limit=None, process=None):
 
     while True:
         data = yield
+        # data is a memoryview, slicing doesn't copy the underlying object
         data_len = len(data)
 
         if data_len < offset: # not enough data to chop off
             offset -= data_len
             continue # ignore output
 
+        if offset:
+            data = data[offset:] # new slice, but same underlying object
+
         if limit is None:
-            process(data[offset:])  # no copying here if offset=0!
+            process(data) 
         else:
 
             if limit < (data_len - offset): # should stop early
                 process(data[offset:limit+offset])
                 raise ProcessingOver()
             else:
-                process(data[offset:])  # no copying here if offset=0!
+                process(data)
                 limit -= (data_len - offset)
 
         offset = 0 # reset offset
@@ -186,10 +194,10 @@ def body_decrypt(infile, session_keys, output, offset):
         infile.seek(start_ciphersegment, io.SEEK_CUR)  # move forward
 
     try:
-        # Slicing the memoryview does not copy.
-        # The segment slices must be copies, because output might keep them.
-        segment = bytearray(SEGMENT_SIZE)
+        segment = memoryview(bytearray(SEGMENT_SIZE))
         ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
+        # memoryview[a:b] creates a new slice
+        # but doesn't copy the underlying object
 
         while True:
             ciphersegment_len = infile.readinto(ciphersegment)
@@ -212,6 +220,8 @@ class DecryptedBuffer():
         self.block = 0  # just used for printing, if that block is entirely skipped
         self.output = output
         self.segment = memoryview(bytearray(SEGMENT_SIZE))
+        self.ciphersegment = memoryview(bytearray(CIPHER_SEGMENT_SIZE))
+        # slicing a memoryview creates a new slice, but with same underlying object
 
     def _append_to_buf(self, data):
         assert( data ), "Why are you adding 'nothing'?"
@@ -236,8 +246,8 @@ class DecryptedBuffer():
         Raises ProcessingOver if no more data to pull, so make sure to process the buffer before calling this function.
         """
         LOG.debug('Pulling one segment | Buffer size: %d', self.buf_size())
-        data = self.fileobj.read(CIPHER_SEGMENT_SIZE)
-        if not data:
+        clen = self.fileobj.readinto(self.ciphersegment)
+        if clen == 0:
             raise ProcessingOver("No more data to read")
         self.block += 1
         if nodecrypt:
@@ -245,8 +255,8 @@ class DecryptedBuffer():
             return
         # else, we decrypt
         LOG.debug('Decrypting block %d', self.block)
-        assert( len(data) > CIPHER_DIFF )
-        plen = decrypt_block(self.segment, data, self.session_keys)
+        assert( clen > CIPHER_DIFF )
+        plen = decrypt_block(self.segment, self.ciphersegment[:clen], self.session_keys)
         LOG.debug('Adding %d bytes to the buffer', plen)
         self._append_to_buf(self.segment[:plen])
         LOG.debug('Buffer size: %d', self.buf_size())
@@ -424,9 +434,8 @@ def rearrange(keys, infile, outfile, offset=0, span=None):
 
     # Stream the remainder
     LOG.info('Streaming the remainder of the file')
-    chunk_size = SEGMENT_SIZE + CIPHER_DIFF # chunk = cipher segment
     while True:
-        segment = infile.read(chunk_size)
+        segment = infile.read(CIPHER_SEGMENT_SIZE) # chunk = cipher segment
         if not segment:
             break
         keep_segment = next(segment_oracle)

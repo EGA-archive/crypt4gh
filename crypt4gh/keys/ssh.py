@@ -15,7 +15,7 @@ MAGIC_WORD = b'openssh-key-v1\x00'
 # cryptography cannot convert ed25519 keys to x25519 and will not add that
 # (https://github.com/pyca/cryptography/issues/5557), so PyNaCl calls libsodium.
 
-def sign_ed25519_pk_to_curve25519(ed25519_pk):
+def sign_ed25519_pk_to_curve25519(ed25519_pk: bytes):
     '''Convert an Ed25519 public key to an X25519 public key.
 
     Like libsodium, it rejects points that are not on the curve,
@@ -23,18 +23,18 @@ def sign_ed25519_pk_to_curve25519(ed25519_pk):
     if len(ed25519_pk) != 32:
         raise ValueError('Invalid ed25519 public key size')
     try:
-        return nacl.crypto_sign_ed25519_pk_to_curve25519(bytes(ed25519_pk))
-    except RuntimeError:
-        raise RuntimeError("Can't convert ed25519 public key to curve25519.") from None
+        return nacl.crypto_sign_ed25519_pk_to_curve25519(ed25519_pk)
+    except RuntimeError as e:
+        raise ValueError("Can't convert ed25519 public key to curve25519.") from e
 
-def sign_ed25519_sk_to_curve25519(ed25519_skpk):
+def sign_ed25519_sk_to_curve25519(ed25519_skpk: bytes):
     '''Convert an Ed25519 secret key (seed || public key) to an X25519 secret key.'''
     if len(ed25519_skpk) != 64:
         raise ValueError('Invalid ed25519 secret key size')
     try:
-        return nacl.crypto_sign_ed25519_sk_to_curve25519(bytes(ed25519_skpk))
-    except RuntimeError:
-        raise RuntimeError("Can't convert ed25519 secret key to curve25519.") from None
+        return nacl.crypto_sign_ed25519_sk_to_curve25519(ed25519_skpk)
+    except RuntimeError as e:
+        raise ValueError("Can't convert ed25519 secret key to curve25519.") from e
 
 
 @exit_on_invalid_passphrase
@@ -61,7 +61,7 @@ def parse_private_key(stream, callback):
         key = load_ssh_private_key(data, password=passphrase)
 
     if not isinstance(key, Ed25519PrivateKey):
-        raise NotImplementedError('Unsupported SSH key type: only ed25519 is supported')
+        raise ValueError('Unsupported SSH key type: only ed25519 is supported')
 
     sk = key.private_bytes_raw()
     pk = key.public_key().public_bytes_raw()
@@ -73,5 +73,6 @@ def get_public_key(line):
     '''Read an OpenSSH ed25519 public key and return the X25519 public key.'''
     key = load_ssh_public_key(line)
     if not isinstance(key, Ed25519PublicKey):
-        raise NotImplementedError(f'Unsupported SSH key format: {line[0:11]}')
+        key_type = line.split(b' ', 1)[0]
+        raise ValueError(f'Unsupported SSH key format: {key_type.decode()}')
     return sign_ed25519_pk_to_curve25519(key.public_bytes_raw())

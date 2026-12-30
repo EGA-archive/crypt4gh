@@ -6,6 +6,7 @@ import os
 import logging
 import io
 import collections
+from functools import partial
 
 from . import SEGMENT_SIZE, CIPHER_DIFF, CIPHER_SEGMENT_SIZE
 from .exceptions import close_on_broken_pipe
@@ -23,6 +24,13 @@ LOG = logging.getLogger(__name__)
 # 1: AES-256-CTR => Not Implemented
 # else: NotSupported
 
+def write_all(f, data):
+    dlen = len(data)
+    offset = 0
+    while dlen > 0:
+        n = f.write(data[offset:dlen])
+        offset += n
+        dlen -= n
 
 ##############################################################
 ##
@@ -79,7 +87,7 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
     header_bytes = header.serialize(header_packets)
 
     LOG.debug('header length: %d', len(header_bytes))
-    headerfile.write(header_bytes)
+    write_all(headerfile, memoryview(header_bytes))
 
     # ...and cue music
     LOG.debug("Streaming content")
@@ -101,7 +109,7 @@ def encrypt(keys, infile, outfile, headerfile=None, offset=0, span=None):
 
         dlen = min(span, segment_len) if span else segment_len
         clen = crypto.chacha20poly1305_encrypt(ciphersegment, segment[:dlen], session_key)
-        outfile.write(ciphersegment[:clen])
+        write_all(outfile, ciphersegment[:clen])
         # segment_count += 1
         # LOG.debug('\033[F\033[2KSegment: %d', segment_count)
 
@@ -230,7 +238,7 @@ class DecryptedBuffer():
         assert( data ), "Why are you adding 'nothing'?"
         oldpos = self.buf.tell()
         self.buf.seek(0, os.SEEK_END)
-        self.buf.write(data)
+        self.buf.write(data) # no need for write_all
         self.buf.seek(oldpos)
 
     def buf_size(self):
@@ -364,7 +372,8 @@ def decrypt(keys, infile, outfile, sender_pubkey=None, offset=0, span=None):
     # Infile in now positioned at the beginning of the data portion
 
     # Generator to slice the output
-    output = limited_output(offset=offset, limit=span, process=outfile.write)
+    w = partial(write_all, outfile)
+    output = limited_output(offset=offset, limit=span, process=w)
     next(output) # start it
 
     if edit_list is None:
@@ -394,20 +403,22 @@ def reencrypt(keys, recipient_keys, infile, outfile, chunk_size=4096, trim=False
     # Decrypt and re-encrypt the header
     header_packets = header.parse(infile)
     packets = header.reencrypt(header_packets, keys, recipient_keys, trim=trim)
-    outfile.write(header.serialize(packets))
+    write_all(outfile, memoryview(header.serialize(packets)))
 
     # If header-only reencryption, we are done.
     if header_only:
         LOG.info(f'Header-only reencryption Successful')
         return
 
+    data = memoryview(bytearray(chunk_size))
+
     # Stream the remainder
     LOG.info(f'Streaming the remainder of the file')
     while True:
-        data = infile.read(chunk_size)
-        if not data:
+        dlen = infile.readinto(data)
+        if dlen == 0:
             break
-        outfile.write(data)
+        write_all(outfile, data[:dlen])
 
     LOG.info('Reencryption Successful')
 
@@ -429,22 +440,24 @@ def rearrange(keys, infile, outfile, offset=0, span=None):
     header_packets = header.parse(infile)
 
     packets, segment_oracle = header.rearrange(header_packets, keys, offset=offset, span=span)
-    outfile.write(header.serialize(packets))
+    write_all(outfile, memoryview(header.serialize(packets)))
 
     # Note: The oracle will say True or False, if we should keep a segment
     # And at some point, it will keep saying False forever
     # In other word, the generator never terminate
 
+    segment = memoryview(bytearray(CIPHER_SEGMENT_SIZE)) # chunk = cipher segment
+
     # Stream the remainder
     LOG.info('Streaming the remainder of the file')
     while True:
-        segment = infile.read(CIPHER_SEGMENT_SIZE) # chunk = cipher segment
-        if not segment:
+        n = infile.readinto(segment)
+        if n == 0:
             break
         keep_segment = next(segment_oracle)
         LOG.debug('Keep segment: %s', keep_segment)
         if keep_segment:
-            outfile.write(segment)
+            write_all(outfile, segment[:n])
 
     del segment_oracle # enough to terminate and remove it?
     LOG.info('Rearrangement Successful')
